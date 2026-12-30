@@ -8,7 +8,7 @@
 
 ## 修改范围
 
-补丁只改两个文件：
+补丁只改两个文件。仓库已经包含应用补丁后的完整快照 [`src/wacom-dpd2329/`](../src/wacom-dpd2329/)；本页的路径指 upstream 中的路径，在快照中对应 `src/wacom-dpd2329/`。
 
 ### `src/target.h`
 
@@ -46,7 +46,7 @@ git apply --check /path/to/x100s-dpd2329.patch
 git apply /path/to/x100s-dpd2329.patch
 ```
 
-或使用仓库的 `scripts/build-wacom.sh`。不要把补丁应用到其他 commit；文件上下文可能已经变化。
+上述应用步骤用于独立复现差异审计；仓库内的构建脚本已经直接编译 `src/wacom-dpd2329/`，不需要再应用补丁。不要把补丁应用到其他 commit；文件上下文可能已经变化。
 
 ## 使用
 

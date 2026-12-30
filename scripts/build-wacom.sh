@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 #
-# Build the DPD2329-adapted CVE-2026-99491 helper from the pinned MIT upstream.
+# Build the DPD2329-adapted CVE-2026-99491 helper from the in-repo source.
 # The resulting ELF is for the exact OS7 17.3.5.9 / 6.1.172 build only.
 #
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-UPSTREAM_URL="https://github.com/YOUIMARK/cve-2026-99491-vivo-x100s-temproot.git"
-UPSTREAM_COMMIT="7aee642ef0c8d2ab540186f3085f9d280163603a"
-PATCH="$ROOT/patches/x100s-dpd2329.patch"
 WORK_DIR=${WORK_DIR:-"$ROOT/work"}
-SRC=${UPSTREAM_DIR:-"$WORK_DIR/upstream"}
+SRC=${WACOM_SRC_DIR:-"$ROOT/src/wacom-dpd2329"}
 OUT=${1:-"$WORK_DIR/wacom-dpd2329"}
 ANDROID_API=${ANDROID_API:-35}
 
@@ -23,30 +20,9 @@ die() {
     exit 1
 }
 
-command -v git >/dev/null 2>&1 || die "git is required"
-[ -f "$PATCH" ] || die "patch not found: $PATCH"
-
 mkdir -p "$WORK_DIR"
-
-if [ -n "${UPSTREAM_DIR:-}" ]; then
-    [ -d "$SRC/.git" ] || die "UPSTREAM_DIR is not a git checkout: $SRC"
-else
-    if [ ! -d "$SRC/.git" ]; then
-        say "Cloning upstream into $SRC"
-        git clone --quiet "$UPSTREAM_URL" "$SRC"
-    fi
-fi
-
-say "Checking out upstream commit $UPSTREAM_COMMIT"
-git -C "$SRC" checkout --quiet --detach "$UPSTREAM_COMMIT"
-
-if git -C "$SRC" apply --reverse --check "$PATCH" >/dev/null 2>&1; then
-    say "Patch is already applied"
-else
-    say "Checking and applying $PATCH"
-    git -C "$SRC" apply --check "$PATCH"
-    git -C "$SRC" apply "$PATCH"
-fi
+[ -f "$SRC/main.c" ] || die "adapted source not found under $SRC"
+say "Source: $SRC"
 
 CC_BIN=${CC:-}
 if [ -z "$CC_BIN" ]; then
@@ -91,11 +67,11 @@ else
 fi
 
 say "Building $OUT with $CC_BIN"
-"$CC_BIN" -O2 -std=gnu11 -static -fno-stack-protector -fno-pic -I"$SRC/src" \
+"$CC_BIN" -O2 -std=gnu11 -static -fno-stack-protector -fno-pic -I"$SRC" \
     -Wall -Wextra -Werror \
     -Wl,--gc-sections -Wl,-s -Wl,--build-id=none -Wl,-z,norelro \
-    "$SRC/src/main.c" "$SRC/src/util.c" "$SRC/src/uaf.c" "$SRC/src/trace.c" \
-    "$SRC/src/cred.c" "$SRC/src/ksu.c" "$SRC/src/vr.c" "$SRC/src/selinux.c" \
+    "$SRC/main.c" "$SRC/util.c" "$SRC/uaf.c" "$SRC/trace.c" \
+    "$SRC/cred.c" "$SRC/ksu.c" "$SRC/vr.c" "$SRC/selinux.c" \
     -o "$OUT"
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -105,4 +81,4 @@ elif command -v shasum >/dev/null 2>&1; then
 fi
 
 say "Built helper for DPD2329 / DPD2350E_A_17.3.5.9.W10 / 6.1.172 only."
-say "Do not commit the ELF; use it only when SELinux is Enforcing and kernelsu is not loaded."
+say "Compare SHA-256 with tools/wacom-dpd2329; use only when SELinux is Enforcing and kernelsu is not loaded."

@@ -42,27 +42,26 @@ ksud boot-patch ... --no-install
 
 本机内核具备完整 `uhid` / `wacom` / `hidraw` 驱动。漏洞链与上游说明一致：tracefs timer 标定 KASLR，Wacom HID UAF 配合堆喷把悬垂对象转化为受控写入，标定 `cred` / `task_struct`，临时把指定子进程的 uid/euid 改为 0，并在受控的 SELinux Permissive 窗口中执行后续操作。临时修改只在内存中，普通重启即消失。
 
-本机适配补丁只改两个文件：
+本机适配只改两个文件，完整快照位于仓库 [`src/wacom-dpd2329/`](../src/wacom-dpd2329/)：
 
 | 文件 | 修改 |
 |---|---|
-| `src/target.h` | 将本机 OS7 `6.1.172` 的符号重新标定；保留与 X100(s) 相同的 `TARGET_PROFILE`、页大小和对象结构偏移 |
-| `src/main.c` | 增加 `WACOM_FINAL_SCRIPT` 路径：子进程取得 uid 0 后直接执行指定 shell 脚本，不加载 KernelSU；父进程仍检查退出状态并确认 SELinux 恢复 |
+| `src/wacom-dpd2329/target.h` | 将本机 OS7 `6.1.172` 的符号重新标定；保留与 X100(s) 相同的 `TARGET_PROFILE`、页大小和对象结构偏移 |
+| `src/wacom-dpd2329/main.c` | 增加 `WACOM_FINAL_SCRIPT` 路径：子进程取得 uid 0 后直接执行指定 shell 脚本，不加载 KernelSU；父进程仍检查退出状态并确认 SELinux 恢复 |
 
 补丁对原流程的扩展是：**只把“临时 root 后要做什么”交给脚本**。默认 upstream 流程仍然是加载 KernelSU 做临时 root；设置 `WACOM_FINAL_SCRIPT` 后，脚本以临时 uid 0 运行，用完即随重启消失。
 
-上游来源、补丁应用方式和编译步骤见 [`patches/README.md`](../patches/README.md) 与本仓库的 [`scripts/build-wacom.sh`](../scripts/build-wacom.sh)。
+上游来源、与上游的差异和补丁审阅方式见 [`patches/README.md`](../patches/README.md) 与 [`src/wacom-dpd2329/README.md`](../src/wacom-dpd2329/README.md)。
 
 ## 4. 编译
 
-补丁基于 upstream 的 `src/main.c` 和 `src/target.h`。可在主机上用 Android NDK 编译静态 aarch64 程序。仓库脚本会：
+仓库已经包含打完补丁的完整源码 `src/wacom-dpd2329/`，构建脚本直接编译该目录，不再联网克隆 upstream，也不需要应用补丁。`patches/x100s-dpd2329.patch` 保留用于审阅本机修改和跟进上游。
 
-1. 拉取 upstream 并检出固定 commit；
-2. 检查并应用 `patches/x100s-dpd2329.patch`；
-3. 用 NDK clang 静态编译；
-4. 打印二进制 SHA-256。
+1. 检查仓库内源码；
+2. 用 NDK clang 静态编译；
+3. 打印二进制 SHA-256。
 
-需要 Bash 或 Windows PowerShell、Git 和 Android NDK（本机编译用的是 NDK r27b；原 upstream 文档使用 r28c，其他 NDK 版本也可能编译成功）。
+需要 Bash 或 Windows PowerShell 和 Android NDK（本机编译用的是 NDK r27b；原 upstream 文档使用 r28c，其他 NDK 版本也可能编译成功）。Git 只在你审阅补丁或克隆仓库时需要，不再用于构建。
 
 ```bash
 export ANDROID_NDK_HOME=/path/to/android-ndk
@@ -77,11 +76,10 @@ Windows 原生 PowerShell：
 
 Linux 通常自动识别为 `linux-x86_64`，macOS 可按实际 NDK 目录设置 `NDK_HOST_TAG`。两个脚本都把编译临时文件放到 `work/tmp`，避免部分 Windows 环境无法使用继承的用户 TEMP；它们建立的 `work/` 已由 `.gitignore` 忽略。
 
-如果本机已经有 upstream 的 Git 克隆，可设置 `UPSTREAM_DIR=/path/to/cve-2026-99491-vivo-x100s-temproot`，避免再次联网克隆；脚本仍会检出固定 commit、检查补丁是否已应用。
-
-手动编译命令与 upstream 相同，只是源文件换成打过补丁的目录：
+也可以在 `src/wacom-dpd2329/` 目录内手动编译：
 
 ```bash
+cd src/wacom-dpd2329
 clang -O2 -std=gnu11 -static -fno-stack-protector -fno-pic -I. \
   -Wall -Wextra -Werror \
   -Wl,--gc-sections -Wl,-s -Wl,--build-id=none -Wl,-z,norelro \
@@ -89,13 +87,13 @@ clang -O2 -std=gnu11 -static -fno-stack-protector -fno-pic -I. \
   -o wacom-dpd2329
 ```
 
-本机用 NDK r27b 构建出的参考二进制 SHA-256 为：
+本机用 NDK r27b 构建出的参考二进制已包含在 [`tools/wacom-dpd2329`](../tools/wacom-dpd2329)，SHA-256 为：
 
 ```text
 c2250bb3eacdd82a98a7019171dc147c1ccb0b61f0f7c0d5ce7fa04a29e64069
 ```
 
-不同编译器或 NDK 版本可能得到不同哈希，不必强行一致；但必须由你检查过补丁和源码。仓库不发布该 ELF。
+不同编译器或 NDK 版本可能得到不同哈希，不必强行一致；可直接使用仓库自带且经过本机验证的 ELF，或从已审阅的源码重建。不要用来源不明的二进制替换它。
 
 ## 5. 准备目标镜像
 
@@ -117,7 +115,7 @@ c2250bb3eacdd82a98a7019171dc147c1ccb0b61f0f7c0d5ce7fa04a29e64069
 先确认设备处于 OS7/B、SELinux Enforcing、`kernelsu` 尚未加载，然后执行：
 
 ```sh
-adb -s <serial> push work/wacom-dpd2329 /data/local/tmp/wacom-dpd2329
+adb -s <serial> push tools/wacom-dpd2329 /data/local/tmp/wacom-dpd2329
 adb -s <serial> push scripts/write-init-boot.sh /data/local/tmp/write-init-boot.sh
 adb -s <serial> push <your-sukisu-init_boot.img> /data/local/tmp/init_boot_target.img
 adb -s <serial> shell 'chmod 755 /data/local/tmp/wacom-dpd2329 /data/local/tmp/write-init-boot.sh'

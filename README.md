@@ -12,13 +12,14 @@
 ## 这个仓库是什么
 
 - 一份按真实时间线整理的升级与根切换实录：做了什么、为什么这样做、怎样验收、哪里失败过。
-- 一套可复用的脱敏脚本：编译 Wacom 临时 root 适配、临时 uid 0 下写 `init_boot`、生成官方 KernelSU 镜像、带备份与失败回滚的切换、只读验收。
-- 一个仅包含两处修改的适配补丁：针对本机 6.1.172 内核重新标定符号，并让漏洞利用子进程在取得临时 uid 0 后执行指定脚本。
+- 一份完整的本机适配源码和实机 ELF：Wacom 临时 root 程序不依赖联网构建，也可从仓库源码重新编译。
+- 一套可复用的脱敏脚本：临时 uid 0 下写 `init_boot`、生成官方 KernelSU 镜像、带备份与失败回滚的切换、只读验收。
+- 一个仅包含两处修改的上游补丁：保留完整源码快照的差异依据，便于审阅和跟进上游。
 
 ## 不是什么
 
 - 不是通用 root 工具，也不适用于其他机型、其他 OriginOS 版本或其他内核。符号、偏移、DTB 结构、内核模块 KMI 和镜像哈希都可能随版本变化。
-- 不含任何厂商固件、OTA 包、`boot` / `init_boot` / `vendor_boot` 镜像、APK、LKM、`.ko` 或社区助手。所有二进制都需从各自官方来源获取。
+- 不含任何厂商固件、OTA 包、`boot` / `init_boot` / `vendor_boot` 镜像，也不含社区 OTA 助手的 APK、二进制或反编译代码。官方 KernelSU 的 APK、LKM、`ksuinit`、`ksud` 也不在仓库内重打包，只提供官方 release 链接与校验值；仓库只自带由本仓库源码构建的 Wacom ELF。
 - 不含用户数据、设备序列号、IMEI、boot ID、设备端私有备份或原始日志。
 - 不保证数据安全。利用链、分区写入和 Bootloader 解锁均有变砖、死机或数据损坏风险。
 
@@ -62,6 +63,8 @@
 | [04 - 验收与恢复](docs/04-verification-and-recovery.md) | 只读验收脚本、脱敏实测输出、两次重启确认、故障边界 |
 | [05 - 踩坑与限制](docs/05-pitfalls-and-limits.md) | 本次实际踩过的坑、不可复用的东西、未来 OTA 的注意点 |
 
+工具来源、官方下载链接、校验值和可选工具见 [`tools/README.md`](tools/README.md)；完整本机适配源码见 [`src/wacom-dpd2329/`](src/wacom-dpd2329/)。
+
 ## 仓库结构
 
 ```text
@@ -69,6 +72,7 @@
 ├─ README.md
 ├─ LICENSE
 ├─ THIRD_PARTY_NOTICES.md
+├─ ACKNOWLEDGEMENTS.md
 ├─ docs/
 │  ├─ 01-upgrade-to-originos7.md
 │  ├─ 02-recover-root-with-wacom.md
@@ -78,6 +82,25 @@
 ├─ patches/
 │  ├─ README.md
 │  └─ x100s-dpd2329.patch
+├─ src/
+│  ├─ README.md
+│  └─ wacom-dpd2329/
+│     ├─ LICENSE
+│     ├─ README.md
+│     ├─ main.c
+│     ├─ util.c
+│     ├─ uaf.c
+│     ├─ trace.c
+│     ├─ cred.c
+│     ├─ ksu.c
+│     ├─ vr.c
+│     ├─ selinux.c
+│     ├─ target.h
+│     └─ wacom.h
+├─ tools/
+│  ├─ README.md
+│  ├─ SHA256SUMS
+│  └─ wacom-dpd2329
 └─ scripts/
    ├─ build-wacom.sh
    ├─ build-wacom.ps1
@@ -91,7 +114,7 @@
 
 | 脚本 | 运行位置 | 作用 |
 |---|---|---|
-| [`scripts/build-wacom.sh`](scripts/build-wacom.sh) | 主机（Bash，Linux/macOS/Git Bash） | 拉取固定 commit 的上游源码，应用本仓库补丁，用 Android NDK 静态编译 aarch64 临时 root 程序 |
+| [`scripts/build-wacom.sh`](scripts/build-wacom.sh) | 主机（Bash，Linux/macOS/Git Bash） | 用 Android NDK 静态编译仓库内完整适配源码 |
 | [`scripts/build-wacom.ps1`](scripts/build-wacom.ps1) | 主机（Windows PowerShell） | 同一构建流程的 PowerShell 版本，使用 NDK 原生 `.cmd` 编译器包装器 |
 | [`scripts/write-init-boot.sh`](scripts/write-init-boot.sh) | 设备（临时 uid 0 子进程） | 严格校验槽位、镜像哈希、当前分区哈希和大小后写入并回读；退出时恢复 SELinux Enforcing |
 | [`scripts/make-official-init-boot.sh`](scripts/make-official-init-boot.sh) | 设备（普通 shell） | 用官方 KernelSU v3.3.2 的 `ksud` 和内置资产生成 bundled `init_boot`，不使用 `-m` 或 `--no-install` |
@@ -112,6 +135,7 @@
 | 官方 v3.3.2 `ksuinit` | `3136bb33b578d4629fa7473052479935d245f8b0117ae2a98afbb3708eba07eb` | 官方 release 资产 |
 | 官方 v3.3.2 独立 `ksud` | `6f8bea8ebd31517fa78b0f49855d2eec1505d4bc9891fc1e565d760a3d12833c` | `ksud-aarch64-linux-android`，本次另测可生成同一官方镜像 |
 | 官方 v3.3.2 APK 内 `libksud.so` | `08f891d2a58e530458d9ee0554734a351449a9b9b5929fe30287fc728b133bc4` | 本次实际切换使用的官方 `ksud` 来源 |
+| 本机 Wacom 适配 ELF | `c2250bb3eacdd82a98a7019171dc147c1ccb0b61f0f7c0d5ce7fa04a29e64069` | 本仓库 [`tools/wacom-dpd2329`](tools/wacom-dpd2329)，由仓库内源码构建 |
 
 这些哈希只用于核对本次已验证的同一构建。其他系统版本、重新打包或自行编译的镜像哈希会变化；不要因为“版本号相同”就忽略镜像内容差异。
 
@@ -126,4 +150,4 @@
 
 ## 许可
 
-本仓库编写的文档、脚本和补丁采用 MIT 许可，见 [`LICENSE`](LICENSE)。补丁基于 MIT 许可的 [YOUIMARK/cve-2026-99491-vivo-x100s-temproot](https://github.com/YOUIMARK/cve-2026-99491-vivo-x100s-temproot) 固定 commit；官方 KernelSU 为 GPL-2.0，本仓库不重分发其二进制。详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 与 [`patches/README.md`](patches/README.md)。
+本仓库编写的文档、脚本和补丁采用 MIT 许可，见 [`LICENSE`](LICENSE)。本机适配源码和补丁基于 MIT 许可的 [YOUIMARK/cve-2026-99491-vivo-x100s-temproot](https://github.com/YOUIMARK/cve-2026-99491-vivo-x100s-temproot) 固定 commit，原始许可文本保存在源码目录。官方 KernelSU 为 GPL-2.0，本仓库只链接其官方 release，不重分发其二进制。详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)、[`ACKNOWLEDGEMENTS.md`](ACKNOWLEDGEMENTS.md) 与 [`patches/README.md`](patches/README.md)。

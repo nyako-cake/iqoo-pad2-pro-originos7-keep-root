@@ -4,6 +4,10 @@
 # those leading spaces as whitespace errors when the patch file is committed.
 patches/*.patch -whitespace
 
+# Keep the unmodified upstream C snapshot byte-for-byte, including its
+# existing trailing blank lines; this tree is not our own formatting.
+src/wacom-dpd2329/* -whitespace
+
 *.img binary
 *.zip binary
 *.apk binary
@@ -13,3 +17,5 @@ patches/*.patch -whitespace
 *.png binary
 *.jpg binary
 *.jpeg binary
+
+tools/wacom-dpd2329 binary
