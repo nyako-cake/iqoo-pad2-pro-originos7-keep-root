@@ -1,0 +1,33 @@
+# Build and local working trees
+/work/
+/scratch/
+/local/
+/backups/
+
+# Firmware, images, device binaries and containers
+*.img
+*.zip
+*.apk
+*.ko
+*.so
+*.elf
+*.bin
+*.tar
+*.gz
+*.7z
+
+# Logs and captured outputs
+*.log
+*.bak
+*.dmp
+*.raw
+
+# Python / editor / OS files
+__pycache__/
+*.pyc
+.venv/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini

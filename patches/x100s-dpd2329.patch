@@ -1,0 +1,126 @@
+diff --git a/src/main.c b/src/main.c
+index 4eb1f35..2a38fec 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -23,6 +23,7 @@ static int g_spray = SPRAY_DEFAULT;
+ static int g_cpu = 0;
+ static int g_safemode;
+ static unsigned long long g_slide;
++static const char *g_final_script;
+ 
+ static int build_profile_check(void)
+ {
+@@ -246,6 +247,17 @@ static int child_wait(void)
+     if (set_enforcing(0) != 0) {
+         child_exit_after_window(5, "cannot open SELinux permissive window");
+     }
++    if (g_final_script) {
++        extern char **environ;
++        char *const av[] = { (char *)"sh", (char *)g_final_script, NULL };
++
++        wlog("[*] child: running final script %s\n", g_final_script);
++        execve("/system/bin/sh", av, environ);
++        wlog("[!] final script exec failed errno=%d\n", errno);
++        if (set_enforcing(1) != 0)
++            wlog("[!] child could not restore SELinux Enforcing\n");
++        return 127;
++    }
+     /* The stage script and its EXIT trap close the window; this uid-0 parent
+      * restores it again after waitpid so early exits and killed workers cannot
+      * leave the device Permissive. */
+@@ -316,14 +328,20 @@ static int mode_run(void)
+     int go_w = -1, st_r = -1;
+     unsigned long long cred = 0, task = 0;
+     int rc = 1;
++    int child_ok = 0;
+ 
+-    if (access("/data/local/tmp/su_manager_pkg", R_OK) != 0 ||
+-        access("/data/local/tmp/ksud_path", R_OK) != 0) {
++    if (g_final_script && access(g_final_script, R_OK) != 0) {
++        wlog("[!] final script is not readable: %s\n", g_final_script);
++        return 1;
++    }
++    if (!g_final_script &&
++        (access("/data/local/tmp/su_manager_pkg", R_OK) != 0 ||
++         access("/data/local/tmp/ksud_path", R_OK) != 0)) {
+         wlog("[!] manager files missing; select a root manager and run again\n");
+         return 1;
+     }
+     /* The script must be complete before the child can source it. */
+-    if (ksu_write_script() != 0) {
++    if (!g_final_script && ksu_write_script() != 0) {
+         wlog("[!] cannot write /data/local/tmp/ksu_stage.sh\n");
+         return 1;
+     }
+@@ -495,8 +513,10 @@ static int mode_run(void)
+         if (waitpid(child, &st, 0) > 0) {
+             if (WIFSIGNALED(st))
+                 wlog("[!] child killed by signal %d\n", WTERMSIG(st));
+-            else
++            else {
+                 wlog("[+] child exit=%d\n", WEXITSTATUS(st));
++                child_ok = WEXITSTATUS(st) == 0;
++            }
+         }
+         child = -1;
+ 
+@@ -505,7 +525,9 @@ static int mode_run(void)
+          * 并退出 0。parent 保持 uid=2000，在这里轮询 `su -c id` 做最终验证
+          * （sucompat 只对 shell 调用方生效）。
+          */
+-        if (kernelsu_loaded() && verify_su_root() == 0)
++        if (!g_final_script && kernelsu_loaded() && verify_su_root() == 0)
++            rc = 0;
++        else if (g_final_script && child_ok)
+             rc = 0;
+ 
+         /*
+@@ -558,6 +580,9 @@ int main(int argc, char **argv)
+     signal(SIGPIPE, SIG_IGN);
+     signal(SIGINT, SIG_IGN);
+     signal(SIGTERM, SIG_IGN);
++    g_final_script = getenv("WACOM_FINAL_SCRIPT");
++    if (g_final_script && !g_final_script[0])
++        g_final_script = NULL;
+ 
+     g_completion_path = getenv("WACOM99491_COMPLETION_PATH");
+     if (g_completion_path)
+diff --git a/src/target.h b/src/target.h
+index 46a30e0..94c9348 100644
+--- a/src/target.h
++++ b/src/target.h
+@@ -2,11 +2,11 @@
+ #define TARGET_X100S_17_3_5_8_H
+ 
+ #define TARGET_PROFILE "6.1.172"
+-#define TARGET_BUILD_TAG "x100s-17.3.5.8"
++#define TARGET_BUILD_TAG "dpd2329-17.3.5.9"
+ #define TIMER_BURST 512
+ 
+-#define SYM_UHID_WORKER        0xffffffc008c5a92cULL
+-#define SYM_INJECT_EVENT       0xffffffc008afc14cULL
++#define SYM_UHID_WORKER        0xffffffc008c5ae64ULL
++#define SYM_INJECT_EVENT       0xffffffc008afc27cULL
+ #define SYM_SELINUX_STATE      0xffffffc00a4c3820ULL
+ #define SYM_INIT_CRED          0xffffffc00a162330ULL
+ #define SYM_PER_CPU_OFFSET     0xffffffc00a13b638ULL
+@@ -16,9 +16,9 @@
+ #define SYM_ROOT_USER          0xffffffc00a161008ULL
+ #define SYM_INIT_USER_NS       0xffffffc00a160d70ULL
+ #define SYM_INIT_UCOUNTS       0xffffffc00a1628b8ULL
+-#define SYM_TP_SYS_EXIT        0xffffffc00a334a40ULL
++#define SYM_TP_SYS_EXIT        0xffffffc00a334b40ULL
+ #define SYM_PANIC_ON_WARN      0xffffffc00a13ac0cULL
+-#define SYM_SYSCTL_BOOTID      0xffffffc00a4e4e50ULL
++#define SYM_SYSCTL_BOOTID      0xffffffc00a4e4e70ULL
+ 
+ #define IDEV_EVBIT              0x028U
+ #define IDEV_SWBIT              0x0c8U
+@@ -74,6 +74,6 @@
+ 
+ #define TARGET_BOUNDS
+ #define TARGET_BOUNDS_LO        0xffffffc00a130000ULL
+-#define TARGET_BOUNDS_HI        0xffffffc00a5158c8ULL
++#define TARGET_BOUNDS_HI        0xffffffc00a520000ULL
+ 
+ #endif

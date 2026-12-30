@@ -1,0 +1,15 @@
+* text=auto eol=lf
+
+# Diff files contain single-space context lines by format; do not treat
+# those leading spaces as whitespace errors when the patch file is committed.
+patches/*.patch -whitespace
+
+*.img binary
+*.zip binary
+*.apk binary
+*.ko binary
+*.so binary
+*.elf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
